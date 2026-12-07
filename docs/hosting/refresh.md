@@ -80,6 +80,8 @@
 | `GH_STATS_TOKEN` | bootstrap·Cron의 GitHub 요청 |
 | `CRON_SECRET` | Cron 인증. 없으면 Cron이 실행되지 않음 |
 
+언어는 커밋이 바꾼 파일 이름으로만 분류합니다(`src/data/linguist.ts`). 문서·데이터 형식은 뺍니다. 여러 언어가 함께 쓰는 확장자 중 `.rs`처럼 거의 한 언어로 쓰이는 것은 그 언어로 고정하고, `.h`와 `.m`은 같은 커밋의 다른 파일로 정하되 단서가 없으면 각각 C와 Objective-C로 셉니다. 나머지는 `Other`로 셉니다. 분류 규칙이 바뀌면 `CLASSIFIER_VERSION`(`src/model.ts`)을 올립니다. 버전이 다른 checkpoint는 버리고 새로 수집합니다. 발행된 state는 v1이면 `Other`가 든 커밋만 다시 조회하고 나머지는 cache로 씁니다(`parseState()`). 다시 수집하는 동안에도 마지막으로 발행한 카드를 계속 제공합니다.
+
 카드 Function과 Cron Function은 모두 카드를 렌더링하고 언어를 분류하므로 `includeFiles`로 폰트와 `data/languages.yml`을 포함합니다.
 
 ## 범위 밖

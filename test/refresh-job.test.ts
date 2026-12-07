@@ -3,8 +3,9 @@ import test from "node:test";
 import { GitHubRequestError } from "../src/data/github-pages.js";
 import { REFRESH_INTERVAL_MS } from "../src/hosting/refresh-policy.js";
 import { PUBLISH_RESERVE_MS, runRefreshJob } from "../src/hosting/refresh-job.js";
-import { checkpointPathname } from "../src/storage/pathnames.js";
-import { readManifest } from "../src/storage/private-repository.js";
+import type { CollectorState } from "../src/model.js";
+import { checkpointPathname, releasePathnames } from "../src/storage/pathnames.js";
+import { loadPublishedState, readManifest } from "../src/storage/private-repository.js";
 import { REFRESH_NOW, refreshFixture } from "./helpers/refresh-fixture.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -55,6 +56,30 @@ test("a fresh published result is not collected again", async () => {
   const outcome = await runRefreshJob("fixture-user", limits(f.clock.now), f.dependencies);
   assert.deepEqual(outcome, { status: "ready", publish: "unchanged", requests: 0, skippedCommits: 0, rateLimited: false, tokenRejected: false });
   assert.equal(f.calls.length, count);
+});
+
+test("a user published with classifier v1 refetches only the commits classified as Other", async () => {
+  const f = refreshFixture();
+  await runRefreshJob("fixture-user", limits(REFRESH_NOW), f.dependencies);
+  const { current } = (await readManifest(f.privateStore, "fixture-user"))!.manifest;
+  const statePathname = releasePathnames("fixture-user", current.version, current.mascots).private.state;
+  const state = JSON.parse(f.privateStore.objects.get(statePathname)!.body) as CollectorState;
+  const [affected] = Object.values(state.commits);
+  affected!.languages = ["Other", "TypeScript"];
+  f.privateStore.objects.get(statePathname)!.body = JSON.stringify({ ...state, classifier: { ...state.classifier, version: 1 } });
+  const checkpoint = f.privateStore.objects.get(checkpointPathname("fixture-user"))!;
+  const value = JSON.parse(checkpoint.body) as { classifier: object };
+  checkpoint.body = JSON.stringify({ ...value, classifier: { ...value.classifier, version: 1 } });
+  const count = f.calls.length;
+
+  f.clock.now += REFRESH_INTERVAL_MS + HOUR;
+  const outcome = await runRefreshJob("fixture-user", limits(f.clock.now), f.dependencies);
+
+  assert.equal(outcome.publish, "published");
+  const details = f.calls.slice(count).flatMap((request) => request.kind === "files" ? [request.sha] : []);
+  assert.deepEqual(details, [affected!.sha]);
+  const { state: refreshed } = await loadPublishedState(f.privateStore, "fixture-user");
+  assert.deepEqual(Object.values(refreshed!.commits).map((commit) => commit.languages), [["TypeScript"], ["TypeScript"]]);
 });
 
 test("concurrent jobs for one user collect once and advance the manifest once", async () => {
