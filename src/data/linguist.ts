@@ -35,20 +35,44 @@ const EXCLUDED_FILENAMES = new Set([
   "bun.lock",
   "cargo.lock",
   "changelog",
-  "changelog.md",
-  "code_of_conduct.md",
   "composer.lock",
   "gemfile.lock",
   "license",
-  "license.md",
   "package-lock.json",
   "pipfile.lock",
   "pnpm-lock.yaml",
   "poetry.lock",
   "readme",
-  "readme.md",
   "yarn.lock",
 ]);
+
+/**
+ * 여러 언어에 걸리지만 거의 항상 문서나 데이터라서 집계에서 빼는 확장자입니다.
+ * `.md`는 GCC Machine Description, `.sql`은 PLSQL·TSQL 같은 프로그래밍 언어도 쓰지만 Markdown(prose)과 SQL(data)로 봅니다.
+ */
+const EXCLUDED_EXTENSIONS = new Set([".md", ".sql"]);
+
+/** 여러 언어에 걸리지만 거의 항상 한 언어로 쓰이는 확장자입니다. */
+const DOMINANT_LANGUAGES = new Map([
+  [".fs", "F#"],
+  [".ml", "OCaml"],
+  [".pl", "Perl"],
+  [".pm", "Perl"],
+  [".r", "R"],
+  [".rs", "Rust"],
+]);
+
+/**
+ * 여러 언어가 실제로 함께 써서 같은 커밋의 다른 파일로 판단하는 확장자입니다.
+ * `companions` 중 하나가 커밋에 있으면 그 언어의 파일로 보고, 없으면 `fallback`으로 셉니다.
+ * `.m`에서 정한 Objective-C가 `.h`의 단서가 되므로 `.m`을 먼저 둡니다.
+ */
+const CONTEXTUAL_EXTENSIONS = [
+  { extension: ".m", companions: ["MATLAB", "Wolfram Language"], fallback: "Objective-C" },
+  { extension: ".h", companions: ["C++", "Objective-C", "Objective-C++"], fallback: "C" },
+];
+
+type FileMatch = { language: string } | { contextualExtension: string };
 
 function addCandidate(map: CandidateMap, key: string, language: string, primary: boolean): void {
   const candidates = map.get(key) ?? new Map<string, boolean>();
@@ -69,6 +93,10 @@ function chooseCandidate(candidates: Map<string, boolean> | undefined): string |
   }
   const candidate = [...candidates.keys()][0];
   return candidate === EXCLUDED_CANDIDATE ? null : (candidate ?? "Other");
+}
+
+function toMatch(language: string | null): FileMatch | null {
+  return language === null ? null : { language };
 }
 
 export class LinguistClassifier {
@@ -114,12 +142,22 @@ export class LinguistClassifier {
     return LinguistClassifier.load(fileURLToPath(new URL("../../data/languages.yml", import.meta.url)));
   }
 
+  /** `paths`는 한 커밋이 바꾼 파일 전체여야 합니다. `.h`와 `.m`은 함께 바뀐 파일로 언어를 정합니다. */
   classifyFiles(paths: string[]): string[] {
     const languages = new Set<string>();
+    const contextual = new Set<string>();
     for (const path of paths) {
-      const language = this.classifyFile(path);
-      if (language) {
-        languages.add(language);
+      const match = this.matchFile(path);
+      if (match === null) continue;
+      if ("language" in match) {
+        languages.add(match.language);
+      } else {
+        contextual.add(match.contextualExtension);
+      }
+    }
+    for (const { extension, companions, fallback } of CONTEXTUAL_EXTENSIONS) {
+      if (contextual.has(extension) && !companions.some((language) => languages.has(language))) {
+        languages.add(fallback);
       }
     }
     return [...languages].sort((left, right) => left.localeCompare(right));
@@ -129,7 +167,7 @@ export class LinguistClassifier {
     return this.colors.get(language) ?? FALLBACK_LANGUAGE_COLOR;
   }
 
-  private classifyFile(path: string): string | null {
+  private matchFile(path: string): FileMatch | null {
     const normalized = path.replaceAll("\\", "/");
     const parts = normalized.toLowerCase().split("/");
     const file = parts.at(-1) ?? "";
@@ -141,15 +179,18 @@ export class LinguistClassifier {
     }
 
     if (this.filenames.has(file)) {
-      return chooseCandidate(this.filenames.get(file));
+      return toMatch(chooseCandidate(this.filenames.get(file)));
     }
 
+    // 긴 확장자부터 보므로 `.coffee.md`처럼 별도로 정의된 확장자는 그 언어로 남습니다.
     const suffixes = [...file.matchAll(/\./g)].map((match) => file.slice(match.index));
-    for (const extension of suffixes) {
-      if (this.extensions.has(extension)) {
-        return chooseCandidate(this.extensions.get(extension));
-      }
+    const extension = suffixes.find((suffix) => this.extensions.has(suffix));
+    if (extension === undefined || EXCLUDED_EXTENSIONS.has(extension)) {
+      return null;
     }
-    return null;
+    if (CONTEXTUAL_EXTENSIONS.some((rule) => rule.extension === extension)) {
+      return { contextualExtension: extension };
+    }
+    return toMatch(DOMINANT_LANGUAGES.get(extension) ?? chooseCandidate(this.extensions.get(extension)));
   }
 }

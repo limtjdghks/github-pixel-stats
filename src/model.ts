@@ -1,6 +1,7 @@
 export const STATE_SCHEMA_VERSION = 1 as const;
 export const SNAPSHOT_SCHEMA_VERSION = 1 as const;
-export const CLASSIFIER_VERSION = 1 as const;
+/** 같은 파일 목록의 분류 결과가 달라지면 올립니다. 이전 버전 cache의 처리는 `parseState()`가 정합니다. */
+export const CLASSIFIER_VERSION = 2 as const;
 export const LINGUIST_VERSION = "9.7.0" as const;
 export const FALLBACK_LANGUAGE_COLOR = "#8B7DF1" as const;
 

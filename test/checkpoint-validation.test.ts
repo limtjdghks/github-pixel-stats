@@ -61,7 +61,8 @@ test("checkpoint decoder invalidates incompatible users and checkpoint/classifie
   for (const changed of [
     { ...value, username: "fixture-beta" },
     { ...value, schemaVersion: 2 },
-    { ...value, classifier: { ...value.classifier, version: 2 } },
+    { ...value, classifier: { ...value.classifier, version: 1 } },
+    { ...value, classifier: { ...value.classifier, version: CLASSIFIER_VERSION + 1 } },
     { ...value, classifier: { ...value.classifier, linguistVersion: "0.0.0" } },
   ]) {
     assert.equal(readCheckpoint(changed, value.username), null);
@@ -75,7 +76,7 @@ test("checkpoint decoder validates embedded cache compatibility before reuse", (
     for (const replacement of [
       { ...value.result!.nextState, schemaVersion: 2 },
       { ...value.result!.nextState, username: "fixture-beta" },
-      { ...value.result!.nextState, classifier: { version: 2, linguistVersion: LINGUIST_VERSION } },
+      { ...value.result!.nextState, classifier: { version: CLASSIFIER_VERSION + 1, linguistVersion: LINGUIST_VERSION } },
       { ...value.result!.nextState, classifier: { version: CLASSIFIER_VERSION, linguistVersion: "old" } },
     ]) {
       const changed = field === "previous" ? { ...value, previous: replacement } : { ...value, result: { ...value.result, nextState: replacement } };
